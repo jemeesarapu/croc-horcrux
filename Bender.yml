@@ -38,8 +38,10 @@ sources:
   - rtl/clint/clint_reg_pkg.sv
   - rtl/obi_timer/obi_timer_reg_pkg.sv
   # add your design files containing anything but modules (packages) here
+  # NEW_JM: HORCRUX package
+  - rtl/horcruxhw/horcrux_pkg.sv
 
-    # RTL
+   # RTL
   - target: not(netlist_yosys)
     files:
       # Level 1
@@ -50,6 +52,21 @@ sources:
       - rtl/gpio/gpio.sv
       - rtl/clint/clint.sv
       - rtl/obi_timer/obi_timer.sv
+      # NEW_JM: HORCRUX cryptographic kernels
+      - rtl/horcruxhw/bcop32.sv
+      - rtl/horcruxhw/rol32.v
+      - rtl/horcruxhw/karats.sv
+      - rtl/horcruxhw/gf_carryless_mul.sv
+      - rtl/horcruxhw/caddq.sv
+      - rtl/horcruxhw/modular_reduction.sv
+      - rtl/horcruxhw/cbd.sv
+      - rtl/horcruxhw/compress.sv
+
+      # NEW_JM: HORCRUX coprocessor
+      - rtl/horcruxhw/horcrux_frontend.sv
+      - rtl/horcruxhw/horcrux_core.sv
+      - rtl/horcruxhw/horcrux_top.sv
+
       # Level 2
       - rtl/croc_domain.sv
       - rtl/user_domain.sv

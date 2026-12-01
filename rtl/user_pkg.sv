@@ -20,24 +20,30 @@ package user_pkg;
   // User Subordinates //
   ///////////////////////
 
-  // The base address of the user domain can be retrived from `croc_pkg::UserBaseAddr`
-  // Recommended: place subordinates at 4KB boundaries (32'hXXXX_X000)
+  // NEW_JM: HORCRUX address allocation
+  localparam bit [31:0] UserHorcruxAddrOffset =
+      croc_pkg::UserBaseAddr;
+
+  localparam bit [31:0] UserHorcruxAddrRange =
+      32'h0000_0020;
 
   /// Enum with user domain demultiplexer subordinate idxs
-  typedef enum bit [4:0]  {
-    UserError  = 0,
-    UserDesign = 1
+  typedef enum bit [4:0] {
+    UserError   = 0,
+    UserHorcrux = 1  // NEW_JM: Replaces UserDesign
   } user_demux_outputs_e;
 
-  /// Address rules given to user domain demultiplexer (see croc_pkg.sv for examples)
+  /// Address rules given to user domain demultiplexer
   localparam croc_pkg::addr_map_rule_t [0:0] UserAddrMap = '{
     '{
-      idx:        UserDesign,
-      start_addr: croc_pkg::UserBaseAddr,
-      end_addr:   croc_pkg::UserBaseAddr + 32'h1000_0000
+      idx:        UserHorcrux,
+      start_addr: UserHorcruxAddrOffset,
+      end_addr:   UserHorcruxAddrOffset + UserHorcruxAddrRange
     }
   };
-  // All addresses outside the defined address rules go to the error subordinate
+
+  // All addresses outside the defined address rules
+  // go to the error subordinate.
 
   // +1 for additional OBI error
   localparam int unsigned NumDemuxSbr = $size(UserAddrMap) + 1;
