@@ -3,7 +3,7 @@
 
 #include <stdint.h>
 
-#define BENCH_ITERATIONS 100
+#define BENCH_ITERATIONS 10
 
 /* Read the RISC-V machine cycle counter */
 static inline uint32_t bench_cycles(void)
