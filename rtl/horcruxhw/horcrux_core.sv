@@ -12,6 +12,7 @@
 // Date: October 2025
 //
 // NEW_JM: Modified for OBI memory-mapped HORCRUX integration.
+// NEW_JM: Added full Keccak-f[1600] permutation acceleration.
 //
 ///////////////////////////////////////////////////////////////////////////////////
 
@@ -21,7 +22,7 @@ module horcrux_core
     input logic clk_i,
     input logic rst_ni,
 
-    // NEW_JM: Soft reset input from frontend
+    // Soft reset input from frontend
     input logic soft_rst_i,
 
     // Operand inputs from frontend
@@ -33,11 +34,17 @@ module horcrux_core
     input logic [OpWidth-1:0] op_i,
     input logic               start_i,
 
+    // NEW_JM: Keccak state access interface
+    input  logic                       keccak_state_we_i,
+    input  logic [KeccakAddrWidth-1:0] keccak_state_addr_i,
+    input  logic [RegWidth-1:0]        keccak_state_wdata_i,
+    input  logic [KeccakAddrWidth-1:0] keccak_state_raddr_i,
+    output logic [RegWidth-1:0]        keccak_state_rdata_o,
+
     // Outputs to frontend
     output logic [RegWidth-1:0] result_o,
     output logic                done_o
 );
-
 
     // ----------------------------------------------------------------
     // Internal signal declarations
@@ -47,19 +54,21 @@ module horcrux_core
     logic [31:0] b1;
     logic [31:0] c1;
 
-    // Internal decoded instruction.
-
     horcrux_insn insn;
-
-    // Combinational result from selected execution kernel.
 
     logic [31:0] kernel_result;
 
-    // Registered execution result and completion signal.
-
     logic [31:0] result_q;
+    logic        done_q;
 
-    logic done_q;
+    // NEW_JM: Keccak execution control
+
+    logic keccak_start;
+    logic keccak_busy;
+    logic keccak_done;
+
+    // Tracks an outstanding full-permutation instruction.
+    logic keccak_active_q;
 
 
     // ----------------------------------------------------------------
@@ -67,22 +76,18 @@ module horcrux_core
     // ----------------------------------------------------------------
 
     assign a1 = a_i;
-
     assign b1 = b_i;
-
     assign c1 = c_i;
 
 
     // ----------------------------------------------------------------
     // Opcode decoding
     //
-    // Convert the frontend's 8-bit opcode to the original
-    // HORCRUX 7-bit execution instruction.
-    //
     // Select nada when START is inactive.
+    // Prevent unintended updates to persistent Karatsuba registers.
     //
-    // This prevents unintended updates to the persistent
-    // Karatsuba registers between instructions.
+    // NEW_JM: Block instruction decoding during an active
+    // Keccak permutation.
     //
     // Invalid opcodes return zero and complete normally.
     // ----------------------------------------------------------------
@@ -91,16 +96,15 @@ module horcrux_core
 
         insn = nada;
 
-        // NEW_JM: Soft reset
-        // Prevent instruction execution during software reset.
-
-        if (start_i && !soft_rst_i && !op_i[7]) begin
+        if (start_i &&
+            !soft_rst_i &&
+            !keccak_active_q &&
+            !op_i[7]) begin
 
             case (horcrux_insn'(op_i[6:0]))
 
                 keccak_rol32_h,
                 keccak_rol32_l,
-
                 bcop32,
 
                 karats_1,
@@ -138,7 +142,10 @@ module horcrux_core
                 compress3,
                 compress4,
 
-                rej_uniform: begin
+                rej_uniform,
+
+                // NEW_JM: Full Keccak permutation
+                keccak_perm: begin
 
                     insn = horcrux_insn'(op_i[6:0]);
 
@@ -179,7 +186,6 @@ module horcrux_core
     // ----------------------------------------------------------------
 
     logic [31:0] rol32_1_result;
-
     logic [31:0] rol32_2_result;
 
     rol32 rol32_inst (
@@ -195,22 +201,57 @@ module horcrux_core
 
 
     // ----------------------------------------------------------------
+    // NEW_JM: Full Keccak-f[1600] permutation execution kernel
+    //
+    // State size: 1600 bits (50 x 32-bit words)
+    // Number of rounds: 24
+    // Execution: one round per clock cycle
+    //
+    // State is accessed directly through the frontend.
+    // The complete permutation result remains in the kernel.
+    // ----------------------------------------------------------------
+
+    assign keccak_start =
+        (insn == keccak_perm) && !keccak_busy;
+
+    keccak32 keccak32_inst (
+
+        .clk_i         (clk_i),
+        .rst_ni        (rst_ni),
+        .soft_rst_i    (soft_rst_i),
+
+        .start_i       (keccak_start),
+        .busy_o        (keccak_busy),
+        .done_o        (keccak_done),
+
+        .state_we_i    (keccak_state_we_i &&
+                        !keccak_active_q &&
+                        !start_i &&
+                        !soft_rst_i),
+
+        .state_addr_i  (keccak_state_addr_i),
+        .state_wdata_i (keccak_state_wdata_i),
+
+        .state_raddr_i (keccak_state_raddr_i),
+        .state_rdata_o (keccak_state_rdata_o)
+
+    );
+
+
+    // ----------------------------------------------------------------
     // Karatsuba multiplication execution kernel
     //
-    // This kernel preserves intermediate state between
+    // Preserves intermediate state between
     // karats_1, karats_2, karats_3 and karats_4.
     // ----------------------------------------------------------------
 
     logic [31:0] karatsuba_result1;
-
     logic [31:0] karatsuba_result2;
 
     karats karatsuba_inst (
 
         .clk_i        (clk_i),
         .rst_ni       (rst_ni),
-
-        // NEW_JM: Soft reset
         .soft_rst_i   (soft_rst_i),
 
         .karatsuba1_i (a1),
@@ -245,7 +286,6 @@ module horcrux_core
     // ----------------------------------------------------------------
     // Modular reduction execution kernel
     //
-    // Supports:
     // Montgomery reduction - Kyber
     // Montgomery reduction - Dilithium
     // Barrett reduction    - Kyber
@@ -304,13 +344,9 @@ module horcrux_core
 
     // ----------------------------------------------------------------
     // Uniform rejection sampling candidate construction
-    //
-    // Construct a 23-bit candidate from the lowest bytes
-    // of the three input operands.
     // ----------------------------------------------------------------
 
     logic [31:0] rej_uniform_result;
-
     logic [31:0] temp_rej_uniform;
 
     assign temp_rej_uniform =
@@ -325,9 +361,6 @@ module horcrux_core
     // ----------------------------------------------------------------
     // Result multiplexer
     //
-    // Select the appropriate execution kernel result
-    // according to the decoded instruction.
-    //
     // Original HORCRUX result mapping is preserved.
     // ----------------------------------------------------------------
 
@@ -337,9 +370,7 @@ module horcrux_core
 
         case (insn)
 
-            // --------------------------------------------------------
             // No operation
-            // --------------------------------------------------------
 
             nada: begin
 
@@ -348,9 +379,7 @@ module horcrux_core
             end
 
 
-            // --------------------------------------------------------
             // Keccak rotation
-            // --------------------------------------------------------
 
             keccak_rol32_h: begin
 
@@ -365,9 +394,7 @@ module horcrux_core
             end
 
 
-            // --------------------------------------------------------
             // BCOP32
-            // --------------------------------------------------------
 
             bcop32: begin
 
@@ -376,9 +403,7 @@ module horcrux_core
             end
 
 
-            // --------------------------------------------------------
             // Karatsuba multiplication
-            // --------------------------------------------------------
 
             karats_1,
             karats_2,
@@ -390,9 +415,7 @@ module horcrux_core
             end
 
 
-            // --------------------------------------------------------
             // Galois field carryless multiplication
-            // --------------------------------------------------------
 
             gf_carryless_mul_1,
             gf_carryless_mul_2,
@@ -404,9 +427,7 @@ module horcrux_core
             end
 
 
-            // --------------------------------------------------------
             // Modular reduction
-            // --------------------------------------------------------
 
             barrett_k,
             barrett_d,
@@ -418,9 +439,7 @@ module horcrux_core
             end
 
 
-            // --------------------------------------------------------
             // Centered binomial distribution
-            // --------------------------------------------------------
 
             cbd3_1,
             cbd3_2,
@@ -441,9 +460,7 @@ module horcrux_core
             end
 
 
-            // --------------------------------------------------------
             // Compression
-            // --------------------------------------------------------
 
             compress1,
             compress2,
@@ -455,9 +472,7 @@ module horcrux_core
             end
 
 
-            // --------------------------------------------------------
             // Rejection sampling candidate
-            // --------------------------------------------------------
 
             rej_uniform: begin
 
@@ -466,9 +481,19 @@ module horcrux_core
             end
 
 
-            // --------------------------------------------------------
+            // NEW_JM: Full Keccak permutation
+            //
+            // Result is stored in the Keccak state array,
+            // not in the 32-bit RESULT register.
+
+            keccak_perm: begin
+
+                kernel_result = '0;
+
+            end
+
+
             // Invalid or unsupported instruction
-            // --------------------------------------------------------
 
             default: begin
 
@@ -484,63 +509,76 @@ module horcrux_core
     // ----------------------------------------------------------------
     // Execution control and result register
     //
-    // Single-cycle execution:
+    // Original instructions:
+    //   Capture result and assert DONE on the START edge.
     //
-    // 1. Frontend asserts START with valid operands and opcode.
-    //
-    // 2. Opcode decoder selects the execution kernel.
-    //
-    // 3. Selected kernel generates a combinational result.
-    //
-    // 4. On the rising clock edge, capture the result and
-    //    assert DONE.
-    //
-    // 5. Frontend captures the registered result on the
-    //    following rising clock edge.
-    //
-    // Karatsuba also updates its internal state on the
-    // clock edge that samples START.
+    // NEW_JM: Keccak permutation:
+    //   1. START launches the Keccak kernel.
+    //   2. Set keccak_active_q.
+    //   3. Wait for all 24 rounds.
+    //   4. Detect kernel completion.
+    //   5. Generate a one-cycle DONE pulse for the frontend.
     // ----------------------------------------------------------------
 
     always_ff @(posedge clk_i or negedge rst_ni) begin
 
         if (!rst_ni) begin
 
-            // Asynchronous hardware reset.
-
-            result_q <= '0;
-
-            done_q <= 1'b0;
+            result_q        <= '0;
+            done_q          <= 1'b0;
+            keccak_active_q <= 1'b0;
 
         end else if (soft_rst_i) begin
 
-            // NEW_JM: Soft reset
-            //
-            // Synchronous software reset.
-            // Takes priority over START.
-            //
-            // Karatsuba receives the same reset signal.
+            // Soft reset takes priority over execution.
+            // Both Karatsuba and Keccak receive this reset.
 
-            result_q <= '0;
-
-            done_q <= 1'b0;
+            result_q        <= '0;
+            done_q          <= 1'b0;
+            keccak_active_q <= 1'b0;
 
         end else begin
 
-            // DONE is a one-clock-cycle pulse when START
-            // is asserted for one clock cycle.
+            // DONE is a one-clock-cycle pulse.
 
             done_q <= 1'b0;
 
-            if (start_i) begin
+            // NEW_JM: Wait for an active Keccak permutation.
 
-                // Capture the selected kernel result.
+            if (keccak_active_q) begin
 
-                result_q <= kernel_result;
+                if (keccak_done && !keccak_busy) begin
 
-                // Notify frontend that the result is ready.
+                    keccak_active_q <= 1'b0;
 
-                done_q <= 1'b1;
+                    result_q <= '0;
+                    done_q   <= 1'b1;
+
+                end
+
+            // Accept a new instruction.
+
+            end else if (start_i) begin
+
+                // NEW_JM: Multicycle Keccak instruction.
+
+                if (insn == keccak_perm) begin
+
+                    if (keccak_start) begin
+
+                        keccak_active_q <= 1'b1;
+                        result_q        <= '0;
+
+                    end
+
+                end else begin
+
+                    // Original single-cycle instruction path.
+
+                    result_q <= kernel_result;
+                    done_q   <= 1'b1;
+
+                end
 
             end
 
@@ -554,8 +592,6 @@ module horcrux_core
     // ----------------------------------------------------------------
 
     assign result_o = result_q;
-
-    assign done_o = done_q;
-
+    assign done_o   = done_q;
 
 endmodule

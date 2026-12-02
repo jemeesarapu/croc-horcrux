@@ -83,6 +83,20 @@ top:
 		$(TOP_TB)
 	./$(TOP_SIM_DIR)/Vhorcrux_top_tb
 
+# NEW_JM: Standalone Keccak permutation verification
+
+.PHONY: keccak
+
+keccak:
+	mkdir -p build/keccak
+	verilator --binary --timing \
+		-Wno-fatal \
+		--top-module keccak32_tb \
+		--Mdir build/keccak \
+		../rtl/keccak32.sv \
+		../tb/keccak32_tb.sv
+	./build/keccak/Vkeccak32_tb
+
 clean_top:
 	rm -rf $(TOP_SIM_DIR) horcrux_top.vcd
 

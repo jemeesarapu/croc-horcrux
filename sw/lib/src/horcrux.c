@@ -116,3 +116,88 @@ bool horcrux_execute(
 
     return true;
 }
+
+/* ==========================================
+ * NEW_JM: Load Keccak State
+ *
+ * Load 50 consecutive 32-bit words.
+ * Hardware automatically increments the
+ * state pointer after each DATA write.
+ * ========================================== */
+
+bool horcrux_keccak_load(
+    const uint32_t state[HORCRUX_KECCAK_STATE_WORDS]
+)
+{
+    if (state == 0 || horcrux_is_busy()) {
+        return false;
+    }
+
+    HORCRUX_KECCAK_ADDR = 0;
+
+    for (uint32_t i = 0;
+         i < HORCRUX_KECCAK_STATE_WORDS;
+         i++) {
+
+        HORCRUX_KECCAK_DATA = state[i];
+    }
+
+    return true;
+}
+
+/* ==========================================
+ * NEW_JM: Read Keccak State
+ *
+ * Read 50 consecutive 32-bit words.
+ * Hardware automatically increments the
+ * state pointer after each DATA read.
+ * ========================================== */
+
+bool horcrux_keccak_read(
+    uint32_t state[HORCRUX_KECCAK_STATE_WORDS]
+)
+{
+    if (state == 0 || horcrux_is_busy()) {
+        return false;
+    }
+
+    HORCRUX_KECCAK_ADDR = 0;
+
+    for (uint32_t i = 0;
+         i < HORCRUX_KECCAK_STATE_WORDS;
+         i++) {
+
+        state[i] = HORCRUX_KECCAK_DATA;
+    }
+
+    return true;
+}
+
+/* ==========================================
+ * NEW_JM: Complete Keccak-f[1600] Permutation
+ *
+ * 1. Load the 1600-bit input state.
+ * 2. Launch the permutation.
+ * 3. Wait for hardware completion.
+ * 4. Read the 1600-bit output state.
+ *
+ * The input array is overwritten in place
+ * with the permutation result.
+ * ========================================== */
+
+bool horcrux_keccak_permute(
+    uint32_t state[HORCRUX_KECCAK_STATE_WORDS]
+)
+{
+    if (!horcrux_keccak_load(state)) {
+        return false;
+    }
+
+    horcrux_start(HORCRUX_KECCAK_PERM);
+
+    if (!horcrux_wait_done()) {
+        return false;
+    }
+
+    return horcrux_keccak_read(state);
+}

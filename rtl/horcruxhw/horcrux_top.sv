@@ -11,6 +11,7 @@
 // SPDX-License-Identifier: Apache-2.0 WITH SHL-2.1
 //
 // NEW_JM: OBI-based top-level integration.
+// NEW_JM: Full Keccak-f[1600] permutation integration.
 //
 // Description:
 //   Connects the memory-mapped OBI frontend to the
@@ -76,6 +77,24 @@ module horcrux_top
 
 
     // ================================================================
+    // NEW_JM: Keccak state access interface
+    //
+    // Connects the frontend's auto-incrementing MMIO pointer
+    // to the Keccak state storage inside the execution core.
+    // ================================================================
+
+    logic                       keccak_state_we;
+
+    logic [KeccakAddrWidth-1:0] keccak_state_addr;
+
+    logic [RegWidth-1:0]        keccak_state_wdata;
+
+    logic [KeccakAddrWidth-1:0] keccak_state_raddr;
+
+    logic [RegWidth-1:0]        keccak_state_rdata;
+
+
+    // ================================================================
     // HORCRUX memory-mapped frontend
     //
     // Responsibilities:
@@ -87,6 +106,7 @@ module horcrux_top
     //   - Software reset generation
     //   - BUSY/DONE status management
     //   - Result capture
+    //   - NEW_JM: Keccak state access and auto-increment
     // ================================================================
 
     horcrux_frontend #(
@@ -128,6 +148,19 @@ module horcrux_top
         .soft_rst_o (soft_rst),
 
 
+        // NEW_JM: Keccak state access interface.
+
+        .keccak_state_we_o    (keccak_state_we),
+
+        .keccak_state_addr_o  (keccak_state_addr),
+
+        .keccak_state_wdata_o (keccak_state_wdata),
+
+        .keccak_state_raddr_o (keccak_state_raddr),
+
+        .keccak_state_rdata_i (keccak_state_rdata),
+
+
         // Core-to-frontend interface.
 
         .result_i   (result),
@@ -147,6 +180,8 @@ module horcrux_top
     //   - Result registration
     //   - DONE generation
     //   - Internal software reset
+    //   - NEW_JM: Full Keccak permutation execution
+    //   - NEW_JM: Multicycle execution control
     // ================================================================
 
     horcrux_core i_horcrux_core (
@@ -174,6 +209,19 @@ module horcrux_top
         .c_i        (c),
 
         .start_i    (start),
+
+
+        // NEW_JM: Keccak state access interface.
+
+        .keccak_state_we_i    (keccak_state_we),
+
+        .keccak_state_addr_i  (keccak_state_addr),
+
+        .keccak_state_wdata_i (keccak_state_wdata),
+
+        .keccak_state_raddr_i (keccak_state_raddr),
+
+        .keccak_state_rdata_o (keccak_state_rdata),
 
 
         // Execution result.

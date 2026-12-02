@@ -14,5 +14,16 @@ vsim:
 		$(TB)
 	vvp horcrux_sim
 
+.PHONY: keccak
+
+keccak:
+	mkdir -p build/keccak
+	verilator --binary --timing \
+		-Wno-fatal \
+		--top-module keccak32_tb \
+		--Mdir build/keccak \
+		../rtl/horcrux/keccak32.sv \
+		../tb/keccak32_tb.sv
+	./build/keccak/Vkeccak32_tb
 clean:
 	rm -f horcrux_sim

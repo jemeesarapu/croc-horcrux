@@ -1,6 +1,6 @@
 // Register map for the HORCRUX PQC coprocessor
 // (modeled on cordichw_pkg / mmreg_pkg).
-// Word-addressed: byte offsets 0x00..0x14 -> word addresses 0..5.
+// NEW_JM: Byte offsets 0x00..0x1C -> word addresses 0..7.
 //
 // Instruction enumeration adapted from:
 // Copyright 2025 PoliTO - @VLSI Lab
@@ -13,11 +13,25 @@ package horcrux_pkg;
    parameter int NumRegs     = 6;
    parameter int OpWidth     = 8;
 
+   // NEW_JM: Keccak state access parameters.
+   // Six existing physical registers and two additional
+   // memory-mapped state access locations.
+
+   parameter int NumMmioRegs       = 8;
+   parameter int KeccakStateWords  = 50;
+   parameter int KeccakAddrWidth   = 6;
+
+   parameter logic [KeccakAddrWidth-1:0] KECCAK_ADDR_DEFAULT = '0;
+
+   parameter logic [KeccakAddrWidth-1:0] KECCAK_ADDR_MAX =
+      KeccakAddrWidth'(KeccakStateWords - 1);
+
+
    typedef struct packed {
-      logic [RegWidth-1:0] ctrl;     // word 0 (0x00) RW : [0] start (self-clearing),
-                                     //                     [1] soft reset (self-clearing),
+      logic [RegWidth-1:0] ctrl;     // word 0 (0x00) RW : [0] start
+                                     //                     [1] soft reset
                                      //                     [15:8] opcode
-      logic [RegWidth-1:0] status;   // word 1 (0x04) R  : [0] busy, [1] done
+      logic [RegWidth-1:0] status;   // word 1 (0x04) R  : busy, done
       logic [RegWidth-1:0] rs1;      // word 2 (0x08) W  : operand 1
       logic [RegWidth-1:0] rs2;      // word 3 (0x0C) W  : operand 2
       logic [RegWidth-1:0] rs3;      // word 4 (0x10) W  : operand 3
@@ -29,12 +43,29 @@ package horcrux_pkg;
       logic [NumRegs*RegWidth-1:0] arr;
    } horcrux_reg_union_t;
 
+
+   // -----------------------------------------------------------------
+   // Register word offsets
+   // -----------------------------------------------------------------
+
    parameter logic [AddressBits-1:0] CTRL_OFFSET   = 3'd0;
    parameter logic [AddressBits-1:0] STATUS_OFFSET = 3'd1;
    parameter logic [AddressBits-1:0] RS1_OFFSET    = 3'd2;
    parameter logic [AddressBits-1:0] RS2_OFFSET    = 3'd3;
    parameter logic [AddressBits-1:0] RS3_OFFSET    = 3'd4;
    parameter logic [AddressBits-1:0] RESULT_OFFSET = 3'd5;
+
+   // NEW_JM: Keccak state access registers.
+   // KECCAK_ADDR: 6-bit auto-incrementing state pointer.
+   // KECCAK_DATA: direct access to selected Keccak state word.
+
+   parameter logic [AddressBits-1:0] KECCAK_ADDR_OFFSET = 3'd6;
+   parameter logic [AddressBits-1:0] KECCAK_DATA_OFFSET = 3'd7;
+
+
+   // -----------------------------------------------------------------
+   // Register reset values
+   // -----------------------------------------------------------------
 
    parameter logic [RegWidth-1:0] CTRL_DEFAULT   = '0;
    parameter logic [RegWidth-1:0] STATUS_DEFAULT = '0;
@@ -45,6 +76,7 @@ package horcrux_pkg;
 
    // First struct member is the MSB, so ctrl (word 0)
    // sits at the top of arr.
+
    parameter logic [NumRegs*RegWidth-1:0] register_default = {
       CTRL_DEFAULT,
       STATUS_DEFAULT,
@@ -54,7 +86,11 @@ package horcrux_pkg;
       RESULT_DEFAULT
    };
 
+
+   // -----------------------------------------------------------------
    // CTRL bit fields
+   // -----------------------------------------------------------------
+
    parameter int CTRL_START_BIT = 0;
    parameter int CTRL_SRST_BIT  = 1;
    parameter int CTRL_OP_LSB    = 8;
@@ -63,8 +99,15 @@ package horcrux_pkg;
    parameter logic [RegWidth-1:0] CTRL_SELFCLR_MASK =
       {{(RegWidth-2){1'b0}}, 2'b11};
 
-   // STATUS values (the status register doubles as the FSM state:
-   // 0 = idle, BUSY = running, DONE = result valid)
+
+   // -----------------------------------------------------------------
+   // STATUS bit fields
+   //
+   // 0    = idle
+   // BUSY = running
+   // DONE = result valid
+   // -----------------------------------------------------------------
+
    parameter int STATUS_BUSY_BIT = 0;
    parameter int STATUS_DONE_BIT = 1;
 
@@ -76,21 +119,18 @@ package horcrux_pkg;
 
 
    // -----------------------------------------------------------------
-   // NEW_JM: Original HORCRUX execution instruction enumeration.
+   // NEW_JM: HORCRUX execution instruction enumeration.
    //
-   // Replaces the placeholder OP_MODRED, OP_KECCAK and OP_REJSAMP.
-   // Instruction values match the original PoliTO HORCRUX package.
-   //
-   // The MMIO opcode field remains 8 bits wide (OpWidth = 8).
-   // The execution instruction enum remains 7 bits wide for
-   // compatibility with the original execution units.
+   // Original instruction values are preserved.
+   // MMIO opcode field: 8 bits.
+   // Execution instruction enum: 7 bits.
    // -----------------------------------------------------------------
 
    typedef enum logic [6:0] {
 
       nada                = 7'h00,
 
-      // Keccak operations
+      // Keccak instruction-level operations
       keccak_rol32_h      = 7'h01,
       keccak_rol32_l      = 7'h02,
       bcop32              = 7'h03,
@@ -138,14 +178,17 @@ package horcrux_pkg;
       compress4           = 7'h21,
 
       // Uniform rejection sampling
-      rej_uniform         = 7'h22
+      rej_uniform         = 7'h22,
+
+      // NEW_JM: Full Keccak-f[1600] permutation
+      keccak_perm         = 7'h23
 
    } horcrux_insn;
 
 
    // -----------------------------------------------------------------
-   // NEW_JM: Original HORCRUX input and output structures.
-   // Retained for compatibility with the original execution core.
+   // Original HORCRUX input and output structures.
+   // Retained for compatibility with existing execution units.
    // -----------------------------------------------------------------
 
    typedef struct packed {

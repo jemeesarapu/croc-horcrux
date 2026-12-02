@@ -61,7 +61,7 @@ sources:
       - rtl/horcruxhw/modular_reduction.sv
       - rtl/horcruxhw/cbd.sv
       - rtl/horcruxhw/compress.sv
-
+      - rtl/horcruxhw/keccak32.sv
       # NEW_JM: HORCRUX coprocessor
       - rtl/horcruxhw/horcrux_frontend.sv
       - rtl/horcruxhw/horcrux_core.sv

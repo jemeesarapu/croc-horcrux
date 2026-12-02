@@ -8,7 +8,7 @@
  * HORCRUX Memory Map
  * ========================================== */
 
-#define HORCRUX_BASE_ADDR  0x20000000UL
+#define HORCRUX_BASE_ADDR    0x20000000UL
 
 #define HORCRUX_CTRL_ADDR    (HORCRUX_BASE_ADDR + 0x00)
 #define HORCRUX_STATUS_ADDR  (HORCRUX_BASE_ADDR + 0x04)
@@ -16,6 +16,11 @@
 #define HORCRUX_RS2_ADDR     (HORCRUX_BASE_ADDR + 0x0C)
 #define HORCRUX_RS3_ADDR     (HORCRUX_BASE_ADDR + 0x10)
 #define HORCRUX_RESULT_ADDR  (HORCRUX_BASE_ADDR + 0x14)
+
+/* NEW_JM: Keccak state access */
+
+#define HORCRUX_KECCAK_ADDR_ADDR (HORCRUX_BASE_ADDR + 0x18)
+#define HORCRUX_KECCAK_DATA_ADDR (HORCRUX_BASE_ADDR + 0x1C)
 
 /* Memory-mapped registers */
 
@@ -25,6 +30,16 @@
 #define HORCRUX_RS2     (*(volatile uint32_t *)HORCRUX_RS2_ADDR)
 #define HORCRUX_RS3     (*(volatile uint32_t *)HORCRUX_RS3_ADDR)
 #define HORCRUX_RESULT  (*(volatile uint32_t *)HORCRUX_RESULT_ADDR)
+
+/* NEW_JM: Keccak memory-mapped registers */
+
+#define HORCRUX_KECCAK_ADDR \
+    (*(volatile uint32_t *)HORCRUX_KECCAK_ADDR_ADDR)
+
+#define HORCRUX_KECCAK_DATA \
+    (*(volatile uint32_t *)HORCRUX_KECCAK_DATA_ADDR)
+
+#define HORCRUX_KECCAK_STATE_WORDS 50U
 
 /* ==========================================
  * Control Register
@@ -56,8 +71,8 @@ typedef enum {
     HORCRUX_NOP             = 0x00,
 
     /* Keccak rotation */
-    HORCRUX_KECCAK_ROL32_H  = 0x01,
-    HORCRUX_KECCAK_ROL32_L  = 0x02,
+    HORCRUX_KECCAK_ROL32_H   = 0x01,
+    HORCRUX_KECCAK_ROL32_L   = 0x02,
 
     /* Bitwise conditional operation */
     HORCRUX_BCOP32          = 0x03,
@@ -105,7 +120,10 @@ typedef enum {
     HORCRUX_COMPRESS4       = 0x21,
 
     /* Rejection sampling */
-    HORCRUX_REJ_UNIFORM     = 0x22
+    HORCRUX_REJ_UNIFORM     = 0x22,
+
+    /* NEW_JM: Full Keccak-f[1600] permutation */
+    HORCRUX_KECCAK_PERM     = 0x23
 
 } horcrux_opcode_t;
 
@@ -139,6 +157,22 @@ bool horcrux_execute(
     uint32_t b,
     uint32_t c,
     uint32_t *result
+);
+
+/* ==========================================
+ * NEW_JM: Keccak Driver Functions
+ * ========================================== */
+
+bool horcrux_keccak_load(
+    const uint32_t state[HORCRUX_KECCAK_STATE_WORDS]
+);
+
+bool horcrux_keccak_read(
+    uint32_t state[HORCRUX_KECCAK_STATE_WORDS]
+);
+
+bool horcrux_keccak_permute(
+    uint32_t state[HORCRUX_KECCAK_STATE_WORDS]
 );
 
 #endif
